@@ -1,0 +1,183 @@
+
+{
+  "entities": {
+    "User": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "title": "User",
+      "type": "object",
+      "description": "Represents a user of the RTEdu Hub system.",
+      "properties": {
+        "employeeId": {
+          "type": "string",
+          "description": "Custom unique identifier for the User entity (e.g., RTE001)."
+        },
+        "name": {
+          "type": "string",
+          "description": "The name of the user."
+        },
+        "role": {
+          "type": "array",
+          "description": "The roles of the user (e.g., Teacher, Admin, Student). A user can have a maximum of 2 roles.",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1,
+          "maxItems": 2
+        },
+        "position": {
+          "type": "string",
+          "description": "The position of the user."
+        },
+        "email": {
+          "type": "string",
+          "description": "The email address of the user.",
+          "format": "email"
+        },
+        "phone": {
+          "type": "string",
+          "description": "The phone number of the user."
+        },
+        "startDate": {
+          "type": "string",
+          "description": "The start date of the user.",
+          "format": "date"
+        },
+        "status": {
+          "type": "string",
+          "description": "The status of the user (e.g., active, inactive)."
+        },
+        "dob": {
+          "type": "string",
+          "description": "The date of birth of the user.",
+          "format": "date"
+        },
+        "gender": {
+          "type": "string",
+          "description": "The gender of the user."
+        },
+        "bankAccountNumber": {
+          "type": "string",
+          "description": "The bank account number of the user."
+        },
+        "bankName": {
+          "type": "string",
+          "description": "The bank name of the user."
+        },
+        "profilePictureUrl": {
+          "type": "string",
+          "description": "The URL of the user's profile picture."
+        },
+        "profileFileUrl": {
+          "type": "string",
+          "description": "The URL of the user's profile file."
+        },
+        "hourlyRate": {
+          "type": "number",
+          "description": "The hourly rate of the user, typically for part-time staff like teachers or TAs."
+        },
+        "baseSalary": {
+          "type": "number",
+          "description": "The base monthly salary of the user, typically for full-time staff."
+        },
+        "permissions": {
+          "type": "array",
+          "description": "Additional permissions for the user.",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "employeeId",
+        "name",
+        "role",
+        "position",
+        "email",
+        "phone",
+        "startDate",
+        "status",
+        "dob",
+        "gender",
+        "bankAccountNumber",
+        "bankName",
+        "profilePictureUrl",
+        "profileFileUrl"
+      ]
+    },
+    "Student": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "title": "Student",
+      "type": "object",
+      "description": "Represents a student in the RTEdu Hub system.",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique identifier for the student."
+        },
+        "name": {
+          "type": "string",
+          "description": "The full name of the student."
+        },
+        "dob": {
+          "type": "string",
+          "format": "date",
+          "description": "The date of birth of the student."
+        },
+        "phone": {
+          "type": "string",
+          "description": "The student's phone number."
+        },
+        "profilePictureUrl": {
+          "type": "string",
+          "description": "URL of the student's profile picture."
+        },
+        "parentName": {
+          "type": "string",
+          "description": "Name of the student's parent or guardian."
+        },
+        "parentPhone": {
+          "type": "string",
+          "description": "Phone number of the student's parent or guardian."
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "dob",
+        "phone",
+        "profilePictureUrl",
+        "parentName",
+        "parentPhone"
+      ]
+    }
+  },
+  "auth": {
+    "providers": [
+      "password"
+    ]
+  },
+  "firestore": {
+    "structure": [
+      {
+        "path": "/users/{userId}",
+        "definition": {
+          "entityName": "User",
+          "schema": {
+            "$ref": "#/backend/entities/User"
+          },
+          "description": "Stores user profiles. The userId parameter corresponds to the Firebase Auth UID."
+        }
+      },
+      {
+        "path": "/students/{studentId}",
+        "definition": {
+          "entityName": "Student",
+          "schema": {
+            "$ref": "#/backend/entities/Student"
+          },
+          "description": "Stores student profiles."
+        }
+      }
+    ]
+  }
+}

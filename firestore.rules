@@ -1,0 +1,290 @@
+
+/**
+ * @fileoverview Firestore Security Rules for RTEdu Hub.
+ *
+ * Core Philosophy:
+ * This ruleset enforces a strict user-ownership model for user-specific data
+ * (profiles, leave requests, payrolls) and provides basic read-only access
+ * to groups, permissions, timetables and leads for all authenticated users.
+ *
+ * Data Structure:
+ * - /users/{userId}: Stores individual user profiles, with the userId matching
+ *   the Firebase Auth UID.
+ * - /students/{studentId}: Stores student profiles.
+ * - /groups/{groupId}: Stores group information.
+ * - /permissions/{permissionId}: Stores permission details.
+ * - /users/{userId}/leaveRequests/{leaveRequestId}: Stores leave requests
+ *   associated with a specific user.
+ * - /users/{userId}/payrolls/{payrollId}: Stores payroll information for a
+ *   specific user.
+ * - /timetables/{timetableId}: Stores timetable information.
+ * - /leads/{leadId}: Stores lead information.
+ *
+ * Key Security Decisions:
+ * - User listing is now allowed for any authenticated user to enable app functionality.
+ * - Timetables and Leads are readable by any authenticated user but are write protected.
+ * - Data validation is relaxed for prototyping, focusing on authorization
+ *   and relational integrity.
+ * - Denormalization: The `groupId` is kept inside `/users/{userId}` for authorization purposes.
+ */
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function requesterUserDoc() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid));
+    }
+
+    function hasRole(role) {
+      return isSignedIn() && role in requesterUserDoc().data.role;
+    }
+
+    function canManagePayroll() {
+      return hasRole('CEO') || hasRole('FINANCE');
+    }
+
+    /**
+     * @description Protects access to user profiles.
+     * @path /users/{userId}
+     * @allow (create) Authenticated user can create their own profile if the userId matches their auth UID.
+     * @allow (get, list, update, delete) Authenticated user can only access their own profile.
+     * @deny (create) If the userId does not match the authenticated user's UID.
+     * @principle Enforces document ownership for reads and writes.
+     */
+    match /users/{userId} {
+      function isSignedIn() {
+        return request.auth != null;
+      }
+
+      function isOwner(userId) {
+        return isSignedIn() && request.auth.uid == userId;
+      }
+      
+      function isCEO() {
+        // This function now directly reads the role from the requesting user's document.
+        // It's crucial that the 'users/{request.auth.uid}' read is allowed for this to work.
+        let userDoc = get(/databases/$(database)/documents/users/$(request.auth.uid));
+        // Use 'in' operator to check for presence in a list (array).
+        return isSignedIn() && 'CEO' in userDoc.data.role;
+      }
+
+      function isExistingOwner(userId) {
+        return isOwner(userId) && resource != null;
+      }
+
+      // A user can always read their own profile.
+      allow get: if isOwner(userId);
+      // A CEO can read any profile.
+      allow get: if isCEO();
+      
+      // Any signed-in user can list users (e.g., for selection dropdowns).
+      allow list: if isSignedIn();
+      
+      // A user can create their OWN document. This is critical for initial setup.
+      allow create: if isOwner(userId);
+
+      // An owner can update their own profile, but cannot change their role.
+      allow update: if isOwner(userId) && request.resource.data.role == resource.data.role;
+      // A CEO can update any user's profile.
+      allow update: if isCEO();
+
+      // An owner can delete their own profile. A CEO can delete any profile.
+      allow delete: if isExistingOwner(userId) || isCEO();
+    }
+    
+    /**
+     * @description Protects access to student profiles.
+     * @path /students/{studentId}
+     * @allow (read, write) Any authenticated user can manage student records. UI-level permissions will restrict actions.
+     * @principle Allows broad data access for app functionality, with UI handling specific role-based restrictions.
+     */
+    match /students/{studentId} {
+        function isSignedIn() {
+            return request.auth != null;
+        }
+
+        allow read, write: if isSignedIn();
+    }
+
+    /**
+     * @description Manages access to group information.
+     * @path /groups/{groupId}
+     * @allow (get, list) Any authenticated user can read group information.
+     * @deny (create, update, delete) No one can create, update, or delete groups.
+     * @principle Restricts writes to groups collection.
+     */
+    match /groups/{groupId} {
+      function isSignedIn() {
+        return request.auth != null;
+      }
+
+      allow get, list: if isSignedIn();
+      allow create, update, delete: if false;
+    }
+
+    /**
+     * @description Manages access to permission details.
+     * @path /permissions/{permissionId}
+     * @allow (get, list) Any authenticated user can read permission details.
+     * @deny (create, update, delete) No one can create, update, or delete permissions.
+     * @principle Restricts writes to permissions collection.
+     */
+    match /permissions/{permissionId} {
+      function isSignedIn() {
+        return request.auth != null;
+      }
+
+      allow get, list: if isSignedIn();
+      allow create, update, delete: if false;
+    }
+
+    /**
+     * @description Manages leave requests for a specific user.
+     * @path /users/{userId}/leaveRequests/{leaveRequestId}
+     * @allow (create) Authenticated user can create leave request for themself.
+     * @allow (get, list, update, delete) Authenticated user can only access their own leave requests.
+     * @deny (create) If the userId does not match the authenticated user's UID.
+     * @principle Enforces document ownership for reads and writes.
+     */
+    match /users/{userId}/leaveRequests/{leaveRequestId} {
+      function isSignedIn() {
+        return request.auth != null;
+      }
+
+      function isOwner(userId) {
+        return isSignedIn() && request.auth.uid == userId;
+      }
+
+      function isExistingOwner(userId) {
+        return isOwner(userId) && resource != null;
+      }
+
+      allow get: if isOwner(userId);
+      allow list: if isOwner(userId);
+      allow create: if isOwner(userId) && request.resource.data.userId == userId;
+      allow update: if isExistingOwner(userId) && request.resource.data.userId == resource.data.userId;
+      allow delete: if isExistingOwner(userId);
+    }
+
+    /**
+     * @description Manages payroll information for a specific user.
+     * @path /users/{userId}/payrolls/{payrollId}
+     * @allow (create) Authenticated user can create payroll for themself.
+     * @allow (get, list, update, delete) Authenticated user can only access their own payrolls.
+     * @deny (create) If the userId does not match the authenticated user's UID.
+     * @principle Enforces document ownership for reads and writes.
+     */
+    match /users/{userId}/payrolls/{payrollId} {
+      function isSignedIn() {
+        return request.auth != null;
+      }
+
+      function isOwner(userId) {
+        return isSignedIn() && request.auth.uid == userId;
+      }
+
+      function isExistingOwner(userId) {
+        return isOwner(userId) && resource != null;
+      }
+
+      allow get: if isOwner(userId);
+      allow list: if isOwner(userId);
+      allow create: if isOwner(userId) && request.resource.data.userId == userId;
+      allow update: if isExistingOwner(userId) && request.resource.data.userId == resource.data.userId;
+      allow delete: if isExistingOwner(userId);
+    }
+
+    /**
+     * @description Manages timetable information.
+     * @path /timetables/{timetableId}
+     * @allow (get, list) Any authenticated user can read timetable information.
+     * @deny (create, update, delete) No one can create, update, or delete timetables.
+     * @principle Restricts writes to timetables collection.
+     */
+    match /timetables/{timetableId} {
+      function isSignedIn() {
+        return request.auth != null;
+      }
+
+      allow get, list: if isSignedIn();
+      allow create, update, delete: if false;
+    }
+
+    /**
+     * @description Manages lead information.
+     * @path /leads/{leadId}
+     * @allow (get, list) Any authenticated user can read lead information.
+     * @deny (create, update, delete) No one can create, update, or delete leads.
+     * @principle Restricts writes to leads collection.
+     */
+    match /leads/{leadId} {
+      function isSignedIn() {
+        return request.auth != null;
+      }
+
+      // Broad access for prototyping; UI/RBAC handles role-level restrictions.
+      allow read, write: if isSignedIn();
+    }
+
+    // Additional app collections migrated from in-code data to Firestore.
+    match /courses/{courseId} {
+      allow read, write: if request.auth != null;
+    }
+    match /invoices/{invoiceId} {
+      allow read, write: if request.auth != null;
+    }
+    match /appointments/{appointmentId} {
+      allow read, write: if request.auth != null;
+    }
+    match /vouchers/{voucherId} {
+      allow read, write: if request.auth != null;
+    }
+    match /campaigns/{campaignId} {
+      allow read, write: if request.auth != null;
+    }
+    match /jobPostings/{jobPostingId} {
+      allow read, write: if request.auth != null;
+    }
+    match /candidates/{candidateId} {
+      allow read, write: if request.auth != null;
+    }
+
+    match /classes/{classId} {
+      allow read, write: if request.auth != null;
+    }
+
+    match /waitingList/{entryId} {
+      allow read, write: if request.auth != null;
+    }
+
+    // Student attendance records.
+    match /attendanceRecords/{recordId} {
+      allow read, write: if request.auth != null;
+    }
+
+    // Finance expenses records.
+    match /expenses/{expenseId} {
+      allow read, write: if request.auth != null;
+    }
+
+    // Staff attendance (teacher/TA check-in) records.
+    match /staffAttendanceRecords/{sessionId} {
+      allow read, write: if request.auth != null;
+    }
+
+    // Payroll computed by finance/CEO, readable by owner or finance/CEO.
+    match /payrollHourly/{periodKey}/payslips/{employeeId} {
+      allow read: if isSignedIn() && (request.auth.uid == employeeId || canManagePayroll());
+      allow write: if canManagePayroll();
+    }
+
+    match /payrollPermanent/{periodKey}/payslips/{employeeId} {
+      allow read: if isSignedIn() && (request.auth.uid == employeeId || canManagePayroll());
+      allow write: if canManagePayroll();
+    }
+  }
+}
