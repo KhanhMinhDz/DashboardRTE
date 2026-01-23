@@ -1,22 +1,31 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { errorEmitter } from '@/firebase/error-emitter';
 import { FirestorePermissionError } from '@/firebase/errors';
+import { useToast } from '@/hooks/use-toast';
 
 /**
  * An invisible component that listens for globally emitted 'permission-error' events.
  * It throws any received error to be caught by Next.js's global-error.tsx.
  */
 export function FirebaseErrorListener() {
-  // Use the specific error type for the state for type safety.
-  const [error, setError] = useState<FirestorePermissionError | null>(null);
+  const { toast } = useToast();
+  const lastKeyRef = useRef<string | null>(null);
 
   useEffect(() => {
     // The callback now expects a strongly-typed error, matching the event payload.
     const handleError = (error: FirestorePermissionError) => {
-      // Set error in state to trigger a re-render.
-      setError(error);
+      const key = `${error.operation}:${error.path}`;
+      if (lastKeyRef.current === key) return;
+      lastKeyRef.current = key;
+
+      console.error('Firestore permission error:', error);
+      toast({
+        title: 'Không đủ quyền truy cập dữ liệu',
+        description: `${error.operation.toUpperCase()} ${error.path}`,
+        variant: 'destructive',
+      });
     };
 
     // The typed emitter will enforce that the callback for 'permission-error'
@@ -28,11 +37,6 @@ export function FirebaseErrorListener() {
       errorEmitter.off('permission-error', handleError);
     };
   }, []);
-
-  // On re-render, if an error exists in state, throw it.
-  if (error) {
-    throw error;
-  }
 
   // This component renders nothing.
   return null;
