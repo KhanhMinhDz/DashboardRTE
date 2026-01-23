@@ -40,7 +40,14 @@ service cloud.firestore {
     }
 
     function hasRole(role) {
-      return isSignedIn() && role in requesterUserDoc().data.role;
+      return isSignedIn()
+        && (requesterUserDoc().data.role is list)
+        && role in requesterUserDoc().data.role;
+    }
+
+    function canViewPayroll() {
+      // App RBAC grants HR permission to VIEW_PAYROLL; keep Firestore rules consistent.
+      return hasRole('CEO') || hasRole('FINANCE') || hasRole('HR');
     }
 
     function canManagePayroll() {
@@ -278,12 +285,12 @@ service cloud.firestore {
 
     // Payroll computed by finance/CEO, readable by owner or finance/CEO.
     match /payrollHourly/{periodKey}/payslips/{employeeId} {
-      allow read: if isSignedIn() && (request.auth.uid == employeeId || canManagePayroll());
+      allow read: if isSignedIn() && (request.auth.uid == employeeId || canViewPayroll());
       allow write: if canManagePayroll();
     }
 
     match /payrollPermanent/{periodKey}/payslips/{employeeId} {
-      allow read: if isSignedIn() && (request.auth.uid == employeeId || canManagePayroll());
+      allow read: if isSignedIn() && (request.auth.uid == employeeId || canViewPayroll());
       allow write: if canManagePayroll();
     }
   }
